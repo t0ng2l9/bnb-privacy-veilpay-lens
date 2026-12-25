@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VeilPay Lens — see what your payments reveal, then shield them</title>
+<style>
+  :root{--bg:#0d1117;--card:#161b22;--line:#30363d;--text:#e6edf3;--muted:#8b949e;--acc:#f0b90b;--bad:#f85149;--ok:#3fb950}
+  *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--text);font:16px/1.55 system-ui,sans-serif}
+  header,main{max-width:980px;margin:0 auto;padding:24px 20px}
+  h1{font-size:34px;margin:8px 0} .tag{color:var(--muted);max-width:720px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px;margin:18px 0}
+  textarea,input,select{width:100%;background:#0d1117;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:10px;font:14px ui-monospace,monospace}
+  button{background:var(--acc);color:#111;border:0;border-radius:8px;padding:10px 18px;font-weight:700;cursor:pointer;margin:8px 8px 0 0}
+  button.ghost{background:transparent;color:var(--acc);border:1px solid var(--acc)}
+  .bar{height:12px;background:#21262d;border-radius:6px;overflow:hidden}
+  .bar>i{display:block;height:100%;background:linear-gradient(90deg,var(--ok),var(--acc),var(--bad))}
+  .factor{display:grid;grid-template-columns:230px 1fr 52px;gap:12px;align-items:center;margin:10px 0}
+  .hint{color:var(--muted);font-size:13px;grid-column:1/-1;margin-top:-6px}
+  table{width:100%;border-collapse:collapse;font-size:14px} td,th{border-bottom:1px solid var(--line);padding:7px;text-align:left}
+  .big{font-size:44px;font-weight:800} .mono{font-family:ui-monospace,monospace;word-break:break-all;font-size:13px}
+  .cols{display:grid;grid-template-columns:1fr 1fr;gap:14px} @media(max-width:700px){.cols{grid-template-columns:1fr}.factor{grid-template-columns:1fr 52px}}
+  .pill{display:inline-block;border:1px solid var(--line);border-radius:99px;padding:2px 10px;color:var(--muted);font-size:13px}
+</style>
+</head>
+<body>
+<header>
+  <span class="pill">BNB Privacy Hackathon · AnomaPay track · Onchain Privacy Made Easy</span>
+  <h1>VeilPay Lens</h1>
+  <p class="tag">On a public chain, anyone can read your salary, rent and habits from your payment history.
+  VeilPay Lens measures exactly how exposed a payment history is, then plans a shielded version:
+  common denominations, randomized timing, and a selective-disclosure receipt an auditor can verify
+  without seeing anything else. Everything runs locally in your browser — no data leaves this page.</p>
+</header>
+<main>
+  <section class="card">
+    <h2>1 · How exposed is this payment history?</h2>
+    <p class="tag">Paste transactions as CSV (<span class="mono">from,to,amount,timestamp,label</span>) or load a sample.</p>
+    <textarea id="csv" rows="9"></textarea>
+    <button id="analyze">Analyze exposure</button>
+    <button class="ghost" id="sampleExposed">Sample: public payroll</button>
+    <button class="ghost" id="sampleShielded">Sample: shielded payments</button>
+    <div id="report"></div>
+  </section>
+
+  <section class="card">
+    <h2>2 · Plan a shielded payment</h2>
+    <p class="tag">Split one payment into common denominations (like cash bills, so each leg blends into the
+    crowd) and spread the legs over a randomized window. The seed makes the plan reproducible for audit.</p>
+    <div class="cols">
+      <label>Amount <input id="amt" type="number" value="3000" min="0" step="0.01"></label>
+      <label>Window (minutes) <input id="win" type="number" value="360" min="0"></label>
+      <label>Seed <input id="seed" type="number" value="42"></label>
+    </div>
+    <button id="plan">Build plan</button>
+    <div id="planOut"></div>
+  </section>
+
+  <section class="card">
+    <h2>3 · Selective-disclosure receipt</h2>
+    <p class="tag">Publish only a SHA-256 commitment. Later, reveal the preimage to one auditor to prove
+    this single payment — your other payments stay hidden. This mirrors how viewing keys work in
+    shielded payment systems such as AnomaPay.</p>
+    <div class="cols">
+      <label>From <input id="rFrom" value="alice"></label>
+      <label>To <input id="rTo" value="bob"></label>
+      <label>Amount <input id="rAmt" type="number" value="250"></label>
+      <label>Salt (keep secret) <input id="rSalt" value="change-me"></label>
+    </div>
+    <button id="receipt">Create commitment</button>
+    <button class="ghost" id="verify">Verify reveal</button>
+    <div id="receiptOut"></div>
+  </section>
+
+  <section class="card">
+    <h2>What stays private, what doesn't</h2>
+    <table>
+      <tr><th>Information</th><th>Public chain</th><th>Shielded (AnomaPay-style)</th></tr>
+      <tr><td>Sender / receiver</td><td>Visible to everyone</td><td>Hidden; only counterparties know</td></tr>
+      <tr><td>Amount</td><td>Visible</td><td>Hidden; denomination legs blend in</td></tr>
+      <tr><td>Timing pattern</td><td>Exact timestamps</td><td>Jittered schedule breaks payroll rhythm</td></tr>
+      <tr><td>Auditability</td><td>Everyone audits everything</td><td>Selective disclosure per payment</td></tr>
+    </table>
+    <p class="tag">Honest limits: this tool analyzes and plans; it does not move funds. Executing the plan
+    requires a shielded payment rail (e.g. AnomaPay on BNB Chain). Denomination splitting alone on a
+    public chain does <em>not</em> hide the sender — it only removes amount fingerprints.</p>
+  </section>
+</main>
+<script src="src/core.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const exposed = ['from,to,amount,timestamp,label'];
+for (let i=0;i<6;i++) exposed.push(`employer-wallet,alice,3000,2026-0${i+1}-01T09:00:00Z,salary`);
+exposed.push('alice,landlord,1200,2026-01-05T10:00:00Z,rent','alice,landlord,1200,2026-02-05T10:00:00Z,rent');
+const shielded = ['from,to,amount,timestamp,label',
+ 's-8f2,s-11a,100,2026-01-03T14:22:00Z,','s-9c1,s-77d,50,2026-01-07T03:11:00Z,',
+ 's-3e7,s-02b,100,2026-01-19T22:47:00Z,','s-5aa,s-9e0,50,2026-02-02T08:05:00Z,',
+ 's-71f,s-44c,100,2026-02-21T19:31:00Z,','s-6d3,s-18e,50,2026-03-09T11:58:00Z,'];
+$('csv').value = exposed.join('\n');
+$('sampleExposed').onclick = () => { $('csv').value = exposed.join('\n'); runAnalyze(); };
+$('sampleShielded').onclick = () => { $('csv').value = shielded.join('\n'); runAnalyze(); };
+function runAnalyze(){
+  const {txs, errors} = VeilCore.parseCSV($('csv').value);
+  const r = VeilCore.analyze(txs);
+  if(!r){ $('report').innerHTML = '<p>No valid transactions. ' + errors.join('; ') + '</p>'; return; }
+  $('report').innerHTML =
+    `<p><span class="big">${r.overall}</span> / 100 exposure — <strong>${r.grade}</strong>
+     · ${r.n} payments · ${r.uniqueSenders} senders · total ${r.total}</p>` +
+    r.factors.map(f => `<div class="factor"><span>${f.name}</span>
+      <span class="bar"><i style="width:${f.score}%"></i></span><span>${f.score}</span>
+      <span class="hint">${f.hint}</span></div>`).join('') +
+    (errors.length ? `<p class="hint">Skipped: ${errors.join('; ')}</p>` : '');
+}
+$('analyze').onclick = runAnalyze; runAnalyze();
+
+$('plan').onclick = () => {
+  const p = VeilCore.planPayment(Number($('amt').value),
+    {seed:Number($('seed').value), windowMinutes:Number($('win').value)});
+  $('planOut').innerHTML = `<p>${p.legCount} legs · ${p.note}</p><table>
+    <tr><th>Leg</th><th>Amount</th><th>Send after (min)</th><th>Common denomination?</th></tr>` +
+    p.legs.map(l=>`<tr><td>${l.leg}</td><td>${l.amount}</td><td>${l.delayMinutes}</td>
+      <td>${l.denomination?'yes':'NO — unique fingerprint'}</td></tr>`).join('') + '</table>';
+};
+$('plan').click();
+
+let lastReceipt = null;
+$('receipt').onclick = async () => {
+  lastReceipt = await VeilCore.makeReceipt({salt:$('rSalt').value, from:$('rFrom').value,
+    to:$('rTo').value, amount:Number($('rAmt').value), ts:new Date().toISOString()});
+  $('receiptOut').innerHTML = `<p>Public commitment:</p><p class="mono">${lastReceipt.commitment}</p>
+    <p class="hint">Reveal (share only with your auditor):</p>
+    <p class="mono">${JSON.stringify(lastReceipt.reveal)}</p>`;
+};
+$('verify').onclick = async () => {
+  if(!lastReceipt){ $('receiptOut').innerHTML = '<p>Create a commitment first.</p>'; return; }
+  const ok = await VeilCore.verifyReceipt(lastReceipt.commitment, lastReceipt.reveal);
+  $('receiptOut').innerHTML += `<p><strong>${ok ? '✓ Reveal verified against commitment' : '✗ Verification failed'}</strong></p>`;
+};
+</script>
+</body>
+</html>
